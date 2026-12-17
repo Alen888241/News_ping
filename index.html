@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NewsPing</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2457e6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#14181f;--mute:#667085;--line:#e4e7ec;--accent:#2457e6;--accent-t:#fff;--new:#e8efff}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--text:#eef1f6;--mute:#98a2b3;--line:#2a303c;--accent:#6f94ff;--accent-t:#0b1020;--new:#1b2640}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.wrap{max-width:640px;margin:0 auto;padding:14px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:20px;margin:0}
+.bell{position:relative;font-size:22px;background:none;border:0;color:var(--text);padding:4px 8px}
+.badge{position:absolute;top:-2px;right:-2px;background:#e5484d;color:#fff;border-radius:10px;font-size:11px;min-width:18px;padding:0 5px;text-align:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;align-items:center}
+.row.sp{justify-content:space-between}
+input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+input{flex:1}
+#th{width:78px;flex:none}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--accent);color:var(--accent-t);border:0;border-radius:8px;padding:10px 14px;font-weight:600}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line);padding:8px 12px;font-weight:500}
+.btn:disabled{opacity:.5}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;color:var(--mute);font-size:13px}
+.tcard{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;cursor:pointer}
+.tcard.on{border-color:var(--accent)}
+.tcard b{display:block}
+.tcard .x{background:none;border:0;color:var(--mute);font-size:20px;line-height:1;padding:0 4px}
+.item{border-left:4px solid transparent}
+.item.new{border-left-color:var(--accent);background:var(--new)}
+.item h3{margin:0 0 4px;font-size:16px}
+.item a{color:inherit;text-decoration:none}
+.item p{margin:4px 0;color:var(--mute);font-size:14px}
+.tag{font-size:12px;color:var(--mute)}
+.tag b{color:var(--accent);display:inline}
+.err{color:#e5484d;font-size:13px}
+.toast{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);max-width:616px;margin:0 auto;background:var(--accent);color:var(--accent-t);padding:12px 14px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:10;display:none;font-weight:600}
+.empty{text-align:center;color:var(--mute);padding:20px 8px}
+summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<div class="toast" id="toast" role="status"></div>
+<div class="wrap">
+<header><h1>🔔 NewsPing</h1><button class="bell" id="bell" aria-label="Unread alerts">🔔<span class="badge" id="badge" hidden>0</span></button></header>
+
+<div class="card">
+<div class="row"><select id="type"></select><input id="q" maxlength="200" autocomplete="off"><input id="th" type="number" min="0.1" step="0.1" value="1" title="Alert when price moves by this %" hidden><button class="btn" id="add">Add</button></div>
+<div class="meta" id="status">Pick a type, enter what to track, tap Add.</div>
+</div>
+
+<div id="trackers"></div>
+
+<div class="row sp" style="margin:12px 0 8px"><strong>Updates</strong>
+<span class="row"><select id="filter" aria-label="Filter"></select><button class="btn ghost" id="read">Read all</button></span></div>
+<div id="feed"></div>
+<div id="more" class="row" style="justify-content:center" hidden><button class="btn ghost" id="moreBtn">Show more</button></div>
+
+<details class="card" style="margin-top:12px"><summary>Settings &amp; data</summary>
+<div class="meta">
+<label>Check every <select id="every"><option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hour</option></select></label>
+<button class="btn ghost" id="now">Check now</button>
+<button class="btn ghost" id="perm">Phone alerts</button>
+<button class="btn ghost" id="install" hidden>Install app</button>
+<button class="btn ghost" id="exp">Export backup</button>
+<button class="btn ghost" id="imp">Import backup</button>
+<button class="btn ghost" id="clr">Delete all data</button>
+<input type="file" id="file" accept="application/json" hidden>
+</div>
+<p class="tag" id="store">Everything is saved on this phone (IndexedDB). Checks run while the app is open.</p>
+</details>
+</div>
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i)};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function safeUrl(u){return typeof u==="string"&&/^https?:\/\//i.test(u)?u:null}
+var TYPES={
+ news:{n:"News",i:"📰",ph:"Topic, e.g. IBPS PO notification"},
+ rss:{n:"RSS feed",i:"📡",ph:"Feed link, https://…"},
+ weather:{n:"Weather",i:"⛅",ph:"City, e.g. Chennai"},
+ crypto:{n:"Crypto",i:"🪙",ph:"Coin id, e.g. bitcoin",p:1},
+ fx:{n:"Currency",i:"💱",ph:"Pair, e.g. USD/INR",p:1},
+ stock:{n:"Stock",i:"📈",ph:"Symbol, e.g. RELIANCE.NS",p:1},
+ wiki:{n:"Wikipedia",i:"📖",ph:"Article title, e.g. Reserve Bank of India"},
+ watch:{n:"Web page",i:"👁",ph:"Page link to watch for changes"}
+};
+var db=null,trackers=[],feed=[],keys=new Set(),cfg={every:15},busy=false,swReg=null,deferred=null,shown=40,filter="all",MAX=300;
+
+/* ---------- storage (IndexedDB) ---------- */
+function P(r){return new Promise(function(a,b){r.onsuccess=function(){a(r.result)};r.onerror=function(){b(r.error)}})}
+function st(n,m){return db.transaction(n,m||"readonly").objectStore(n)}
+function openDB(){return new Promise(function(res,rej){var r=indexedDB.open("newsping",1);r.onupgradeneeded=function(){var d=r.result;d.createObjectStore("trackers",{keyPath:"id"});d.createObjectStore("feed",{keyPath:"key"});d.createObjectStore("meta")};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
+function saveT(t){if(db)try{st("trackers","readwrite").put(t)}catch(e){}}
+function saveF(i){if(db)try{st("feed","readwrite").put(i)}catch(e){}}
+function saveCfg(){if(db)try{st("meta","readwrite").put(cfg,"cfg")}catch(e){}}
+async function load(){
+  try{db=await openDB();trackers=await P(st("trackers").getAll());feed=await P(st("feed").getAll());var c=await P(st("meta").get("cfg"));if(c)cfg=Object.assign(cfg,c)}catch(e){db=null}
+  try{if(!trackers.length&&!localStorage.getItem("np.migrated")){var o=JSON.parse(localStorage.getItem("newsping.v2")||"null");if(o&&o.topics)o.topics.forEach(function(q){var t=mk("news",q,1);trackers.push(t);saveT(t)});localStorage.setItem("np.migrated","1")}}catch(e){}
+  feed.sort(function(a,b){return b.ts-a.ts});feed.forEach(function(i){keys.add(i.key)});
+}
+function mk(type,q,th){return{id:type+":"+q.toLowerCase(),type:type,query:q,label:q,th:th||1}}
+
+/* ---------- network ---------- */
+async function net(url,json){var c=new AbortController(),t=setTimeout(function(){c.abort()},12000);try{var r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error("HTTP "+r.status);return json?await r.json():await r.text()}finally{clearTimeout(t)}}
+function proxy(u){return"https://api.allorigins.win/raw?url="+encodeURIComponent(u)}
+function iso(d){var t=new Date(d);return isNaN(t)?"":t.toISOString()}
+function strip(s){return(new DOMParser().parseFromString(s||"","text/html").body.textContent||"").replace(/\s+/g," ").trim().slice(0,200)}
+function fmt(n){return Number(n).toLocaleString("en-IN",{maximumFractionDigits:2})}
+function sgn(n){return(n>=0?"+":"")+Number(n).toFixed(2)}
+function wmo(c){return c===0?"Clear":c<4?"Cloudy":c<50?"Fog":c<70?"Rain":c<80?"Snow":c<90?"Showers":"Thunderstorm"}
+async function fetchRSS(url){
+  try{var j=await net("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(url),1);if(j.status==="ok")return j.items.slice(0,10).map(function(i){return{title:i.title||"",url:i.link,published:i.pubDate?iso(i.pubDate.replace(" ","T")+"Z"):"",body:strip(i.description)}})}catch(e){}
+  var x=new DOMParser().parseFromString(await net(proxy(url)),"text/xml");
+  return Array.prototype.slice.call(x.querySelectorAll("item,entry")).slice(0,10).map(function(i){var g=function(n){var e=i.querySelector(n);return e?e.textContent:""},l=i.querySelector("link");return{title:g("title"),url:l?(l.getAttribute("href")||l.textContent):"",published:iso(g("pubDate")||g("updated")||g("published")),body:strip(g("description")||g("summary"))}});
+}
+var H={
+ async news(t){var rs=await fetchRSS("https://news.google.com/rss/search?q="+encodeURIComponent(t.query+" when:2d")+"&hl=en-IN&gl=IN&ceid=IN:en");return{items:rs.map(function(i){var p=i.title.lastIndexOf(" - ");i.source=p>0?i.title.slice(p+3):"Google News";if(p>0)i.title=i.title.slice(0,p);i.body="";return i})}},
+ async rss(t){var h="";try{h=new URL(t.query).hostname}catch(e){}var rs=await fetchRSS(t.query);return{items:rs.map(function(i){i.source=h;return i})}},
+ async weather(t){
+  if(!t.geo){var g=await net("https://geocoding-api.open-meteo.com/v1/search?count=1&name="+encodeURIComponent(t.query),1);if(!g.results||!g.results[0])throw new Error("City not found");t.geo=[g.results[0].latitude,g.results[0].longitude];t.label=g.results[0].name}
+  var w=await net("https://api.open-meteo.com/v1/forecast?latitude="+t.geo[0]+"&longitude="+t.geo[1]+"&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1",1),d=w.daily,m=wmo(w.current.weather_code),r=d.precipitation_probability_max[0];
+  return{snap:Math.round(w.current.temperature_2m)+"°C · "+m+" · High "+Math.round(d.temperature_2m_max[0])+"° Low "+Math.round(d.temperature_2m_min[0])+"° · Rain "+r+"%",sig:d.time[0]+m+(r>=60?"R":"")};
+ },
+ async crypto(t){var id=t.query.toLowerCase().trim(),j=await net("https://api.coingecko.com/api/v3/simple/price?include_24hr_change=true&vs_currencies=inr&ids="+encodeURIComponent(id),1),x=j[id];if(!x)throw new Error("Unknown coin id");return{snap:"₹"+fmt(x.inr)+" ("+sgn(x.inr_24h_change)+"% 24h)",val:x.inr}},
+ async fx(t){var m=t.query.toUpperCase().match(/^([A-Z]{3})\s*[\/>\s-]\s*([A-Z]{3})$/);if(!m)throw new Error("Use a pair like USD/INR");var v;try{v=(await net("https://api.frankfurter.dev/v1/latest?base="+m[1]+"&symbols="+m[2],1)).rates[m[2]]}catch(e){v=(await net("https://open.er-api.com/v6/latest/"+m[1],1)).rates[m[2]]}if(v==null)throw new Error("Rate unavailable");return{snap:"1 "+m[1]+" = "+fmt(v)+" "+m[2],val:v}},
+ async stock(t){var j=await net(proxy("https://query1.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(t.query.toUpperCase())+"?interval=1d&range=1d"),1),m=j.chart&&j.chart.result&&j.chart.result[0]&&j.chart.result[0].meta;if(!m)throw new Error("Symbol not found");return{snap:(m.currency||"")+" "+fmt(m.regularMarketPrice)+" ("+sgn((m.regularMarketPrice-m.chartPreviousClose)/m.chartPreviousClose*100)+"% today)",val:m.regularMarketPrice}},
+ async wiki(t){var j=await net("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(t.query.trim().replace(/ /g,"_")),1);return{items:[{key:"wiki:"+j.title+":"+j.revision,title:j.title+" (Wikipedia)",body:(j.extract||"").slice(0,220),url:j.content_urls?j.content_urls.desktop.page:"",source:"Wikipedia",published:j.timestamp||""}]}},
+ async watch(t){var u=safeUrl(t.query);if(!u)throw new Error("Enter a full https:// link");var d=new DOMParser().parseFromString(await net(proxy(u)),"text/html");d.querySelectorAll("script,style,noscript").forEach(function(n){n.remove()});var s=(d.body?d.body.textContent:"").replace(/\s+/g," ").trim().slice(0,30000),h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return{snap:"Watching for changes",sig:String(h),alertTitle:"Page changed: "+new URL(u).hostname,url:u}}
+};
+
+/* ---------- run ---------- */
+async function run(t){
+  var r;
+  try{r=await H[t.type](t);t.err=""}catch(e){t.err=(e&&e.name==="AbortError")?"Timed out":((e&&e.message)||"Fetch failed");t.checked=Date.now();saveT(t);return[]}
+  var first=!t.checked,out=[];t.checked=Date.now();
+  if(r.snap!=null){
+    t.snap=r.snap;var a=false;
+    if(r.val!=null){if(t.lastVal==null||Math.abs((r.val-t.lastVal)/t.lastVal*100)>=(t.th||1)){a=true;t.lastVal=r.val}}
+    else if(t.sig===undefined){t.sig=r.sig;a=t.type!=="watch"}
+    else if(t.sig!==r.sig){t.sig=r.sig;a=true}
+    if(a)out.push({key:t.id+":"+Date.now(),title:r.alertTitle||(t.label+": "+r.snap),url:r.url,source:TYPES[t.type].n,published:new Date().toISOString()});
+  }else{
+    var cut=Date.now()-2*864e5;
+    r.items.forEach(function(i){if(!i.title||(i.published&&Date.parse(i.published)<cut))return;i.key=i.key||(i.url||i.title).toLowerCase();if(!keys.has(i.key))out.push(i)});
+  }
+  saveT(t);
+  return out.map(function(i,n){return{key:i.key,tid:t.id,type:t.type,label:t.label,title:String(i.title).slice(0,200),body:String(i.body||"").slice(0,220),url:safeUrl(i.url)||"",source:String(i.source||"").slice(0,60),ts:Date.parse(i.published)||Date.now(),isNew:!first||n<3}});
+}
+async function pool(list,n,fn){var i=0;await Promise.all(Array.from({length:Math.min(n,list.length)},async function(){while(i<list.length)await fn(list[i++])}))}
+function status(m){$("status").textContent=m}
+async function check(force){
+  if(busy||!trackers.length)return;
+  if(!navigator.onLine){status("Offline · showing saved data");return}
+  var now=Date.now(),due=trackers.filter(function(t){return force||!t.checked||now-t.checked>=cfg.every*6e4-5000});
+  if(!due.length)return;
+  busy=true;$("now").disabled=true;status("Checking "+due.length+" source(s)…");
+  var fresh=[];
+  await pool(due,3,async function(t){var o=await run(t);fresh.push.apply(fresh,o)});
+  var added=[];fresh.forEach(function(i){if(!keys.has(i.key)){keys.add(i.key);added.push(i)}});
+  if(added.length){feed=added.concat(feed).sort(function(a,b){return b.ts-a.ts});if(db)try{var s=st("feed","readwrite");added.forEach(function(i){s.put(i)})}catch(e){}prune()}
+  busy=false;$("now").disabled=false;renderAll();
+  var nn=added.filter(function(i){return i.isNew});
+  status("Last check "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})+(nn.length?" · "+nn.length+" new":" · nothing new"));
+  if(nn.length)ping(nn.length===1?nn[0].title:nn.length+" new updates. Latest: "+nn[0].title);
+}
+function prune(){if(feed.length>MAX){feed.splice(MAX).forEach(function(i){if(db)try{st("feed","readwrite").delete(i.key)}catch(e){}})}}
+
+/* ---------- ui ---------- */
+function toast(m){var t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(function(){t.style.display="none"},5000)}
+function ping(m){toast(m);try{if(window.Notification&&Notification.permission==="granted"){if(swReg)swReg.showNotification("NewsPing",{body:m,icon:"icon-192.png",badge:"icon-192.png",vibrate:[120]});else new Notification("NewsPing",{body:m})}}catch(e){}}
+function renderTrackers(){
+  var c=$("trackers"),f=document.createDocumentFragment();
+  trackers.forEach(function(t){
+    var d=el("div","card tcard"+(filter===t.id?" on":"")),l=el("div"),b=el("b",null,TYPES[t.type].i+" "+t.label);l.appendChild(b);
+    var n=feed.filter(function(i){return i.tid===t.id&&i.isNew}).length;
+    var s=el("span",t.err?"err":"tag",t.err?"⚠ "+t.err:(t.snap||(n?n+" new":(t.checked?"No new updates":"Waiting for first check…"))));l.appendChild(s);
+    var x=el("button","x","×");x.setAttribute("aria-label","Remove "+t.label);x.dataset.rm=t.id;d.dataset.id=t.id;d.appendChild(l);d.appendChild(x);f.appendChild(d)});
+  c.textContent="";c.appendChild(f);
+  var sel=$("filter");sel.textContent="";var o=el("option",null,"All");o.value="all";sel.appendChild(o);
+  trackers.forEach(function(t){var p=el("option",null,t.label);p.value=t.id;sel.appendChild(p)});
+  if(!trackers.some(function(t){return t.id===filter}))filter="all";sel.value=filter;
+}
+function renderFeed(){
+  var list=feed.filter(function(i){return filter==="all"||i.tid===filter}),f=document.createDocumentFragment(),f2=$("feed");
+  list.slice(0,shown).forEach(function(i){
+    var d=el("div","card item"+(i.isNew?" new":"")),h=el("h3"),u=i.url;d.dataset.key=i.key;
+    if(u){var a=el("a",null,i.title);a.href=u;a.target="_blank";a.rel="noopener noreferrer";h.appendChild(a)}else h.textContent=i.title;
+    d.appendChild(h);if(i.body)d.appendChild(el("p",null,i.body));
+    var t=el("div","tag");t.appendChild(el("b",null,TYPES[i.type].i+" "+i.label));t.appendChild(document.createTextNode(" · "+i.source+" · "+new Date(i.ts).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));d.appendChild(t);f.appendChild(d)});
+  f2.textContent="";
+  if(!list.length)f2.appendChild(el("div","empty","Nothing yet. Updates for your sources will appear here and stay saved on this phone."));else f2.appendChild(f);
+  $("more").hidden=list.length<=shown;
+}
+function renderBadge(){
+  var n=feed.filter(function(i){return i.isNew}).length,b=$("badge");b.hidden=!n;b.textContent=n;document.title=(n?"("+n+") ":"")+"NewsPing";
+  try{if(navigator.setAppBadge)n?navigator.setAppBadge(n):navigator.clearAppBadge()}catch(e){}
+}
+function renderAll(){renderTrackers();renderFeed();renderBadge();usage()}
+function usage(){try{navigator.storage.estimate().then(function(e){$("store").textContent="Saved on this phone: "+Math.round(e.usage/1024)+" KB · "+feed.length+" updates · "+trackers.length+" sources"})}catch(e){}}
+function readOne(k){var i=feed.find(function(x){return x.key===k});if(i&&i.isNew){i.isNew=false;saveF(i);renderTrackers();renderBadge();return true}}
+
+/* ---------- events ---------- */
+var ty=$("type");Object.keys(TYPES).forEach(function(k){var o=el("option",null,TYPES[k].i+" "+TYPES[k].n);o.value=k;ty.appendChild(o)});
+function typeUI(){var T=TYPES[ty.value];$("q").placeholder=T.ph;$("th").hidden=!T.p}
+ty.onchange=typeUI;typeUI();
+$("add").onclick=function(){
+  var q=$("q").value.trim();if(!q)return;var t=mk(ty.value,q,parseFloat($("th").value));
+  if(trackers.some(function(x){return x.id===t.id})){toast("Already tracking that");return}
+  trackers.push(t);saveT(t);$("q").value="";renderAll();check(false);
+};
+$("q").addEventListener("keydown",function(e){if(e.key==="Enter")$("add").click()});
+$("trackers").onclick=function(e){
+  var rm=e.target.dataset&&e.target.dataset.rm;
+  if(rm){trackers=trackers.filter(function(t){return t.id!==rm});if(db)try{st("trackers","readwrite").delete(rm)}catch(x){}
+    feed=feed.filter(function(i){if(i.tid===rm){if(db)try{st("feed","readwrite").delete(i.key)}catch(x){}return false}return true});renderAll();return}
+  var c=e.target.closest(".tcard");if(c){filter=filter===c.dataset.id?"all":c.dataset.id;shown=40;renderTrackers();renderFeed()}
+};
+$("filter").onchange=function(){filter=this.value;shown=40;renderTrackers();renderFeed()};
+$("feed").onclick=function(e){var c=e.target.closest(".item");if(c&&e.target.closest("a")&&readOne(c.dataset.key))c.classList.remove("new")};
+$("moreBtn").onclick=function(){shown+=40;renderFeed()};
+$("read").onclick=function(){feed.forEach(function(i){if(i.isNew){i.isNew=false;saveF(i)}});renderAll()};
+$("bell").onclick=function(){$("feed").scrollIntoView({behavior:"smooth"})};
+$("now").onclick=function(){check(true)};
+$("every").onchange=function(){cfg.every=+this.value;saveCfg()};
+$("perm").onclick=function(){try{if(!window.Notification){toast("Notifications aren’t supported on this browser");return}Notification.requestPermission().then(function(p){toast(p==="granted"?"Phone alerts enabled":"Phone alerts blocked")})}catch(e){}};
+$("exp").onclick=function(){var a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({trackers:trackers,feed:feed,cfg:cfg})],{type:"application/json"}));a.download="newsping-backup.json";a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)};
+$("imp").onclick=function(){$("file").click()};
+$("file").onchange=function(){var f=this.files[0];if(!f)return;f.text().then(function(s){var d=JSON.parse(s);(d.trackers||[]).forEach(function(t){if(t&&t.id&&TYPES[t.type]&&!trackers.some(function(x){return x.id===t.id})){trackers.push(t);saveT(t)}});(d.feed||[]).forEach(function(i){if(i&&i.key&&i.tid&&TYPES[i.type]&&!keys.has(i.key)){i.url=safeUrl(i.url)||"";keys.add(i.key);feed.push(i);saveF(i)}});feed.sort(function(a,b){return b.ts-a.ts});prune();renderAll();toast("Backup imported")}).catch(function(){toast("That file isn’t a valid backup")})};
+$("clr").onclick=function(){if(!confirm("Delete all sources and saved updates from this phone?"))return;if(db)try{st("trackers","readwrite").clear();st("feed","readwrite").clear()}catch(e){}trackers=[];feed=[];keys.clear();filter="all";renderAll()};
+window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();deferred=e;$("install").hidden=false});
+$("install").onclick=function(){if(deferred){deferred.prompt();deferred=null;$("install").hidden=true}};
+document.addEventListener("visibilitychange",function(){if(!document.hidden)check(false)});
+window.addEventListener("online",function(){check(false)});
+setInterval(function(){if(!document.hidden)check(false)},30000);
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").then(function(r){swReg=r}).catch(function(){});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+load().then(function(){$("every").value=String(cfg.every);renderAll();check(false)});
+})();
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6b597edfe018bcd',t:'MTc5NzUwNzAwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6b597edfe018bcd',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
